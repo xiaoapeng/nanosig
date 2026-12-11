@@ -310,7 +310,8 @@ These are deliberate deviations from eventhub_os style:
 - API examples and configuration structs use designated initializers
   (`.field = value`) for readability.
 - The public API is not source-compatible with eventhub_os.
-- Coroutine/module-init APIs are not ported to nanosig v1.
+- The optional module API uses eventhub_os-style export macros with the nanosig
+  prefix and explicit `ns_module_init()` / `ns_module_deinit()` calls.
 - `tmp/eventhub_os` remains a reference tree, not a build dependency.
 
 ## Practical Checklist For Future Implementation

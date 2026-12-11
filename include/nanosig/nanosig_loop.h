@@ -96,6 +96,16 @@ typedef struct ns_loop_config {
 extern int ns_loop_create(ns_loop_t **out_loop, const ns_loop_config_t *config);
 
 /**
+ * @brief 登记供应用组件借用的默认 loop，传 `NULL` 时撤销登记。
+ *
+ * 调用方持有 loop，在销毁它之前须撤销登记并等待所有借用者结束。
+ */
+extern void ns_loop_set_default(ns_loop_t *loop);
+
+/** @brief 返回当前登记的默认 loop，尚未登记时返回 `NULL`。 */
+extern ns_loop_t *ns_loop_get_default(void);
+
+/**
  * @brief 销毁事件循环。
  *
  * @pre 调用前必须确保该 loop 不再运行（`ns_loop_run()` 已返回）。
