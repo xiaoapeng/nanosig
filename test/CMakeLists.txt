@@ -40,6 +40,27 @@ if(NANOSIG_BUILD_TESTS AND NANOSIG_PLATFORM STREQUAL "host")
     nanosig_add_test_program(nanosig_test_formatio unit/test_formatio.c)
     nanosig_add_test_program(nanosig_test_debug unit/test_debug.c)
 
+    if(TARGET nanosig::modules)
+        add_library(nanosig_test_module_exports OBJECT unit/test_module_records.cpp)
+        target_compile_features(nanosig_test_module_exports PRIVATE cxx_std_11)
+        target_link_libraries(nanosig_test_module_exports PUBLIC nanosig::modules)
+        nanosig_apply_private_warnings(nanosig_test_module_exports)
+        nanosig_apply_sanitizers(nanosig_test_module_exports)
+
+        nanosig_add_test_program(nanosig_test_module unit/test_module.c nanosig_test_module_exports)
+        nanosig_add_test_program(nanosig_test_module_empty unit/test_module_empty.c nanosig::modules)
+        set_tests_properties(nanosig_test_module nanosig_test_module_empty PROPERTIES TIMEOUT 10)
+
+        if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+            # None of the symbols defined in the archived object are referenced by the executable.
+            add_library(nanosig_test_module_exports_archive STATIC $<TARGET_OBJECTS:nanosig_test_module_exports>)
+            nanosig_add_test_program(nanosig_test_module_archive unit/test_module.c nanosig::modules)
+            target_link_libraries(nanosig_test_module_archive PRIVATE
+                "$<LINK_LIBRARY:WHOLE_ARCHIVE,nanosig_test_module_exports_archive>")
+            set_tests_properties(nanosig_test_module_archive PROPERTIES TIMEOUT 10)
+        endif()
+    endif()
+
     # ── 高危 API 缺口补齐 ─────────────────────────────────────────
     # 单一文件、单一关注点；每文件对应报告 §2.1 表格中的一行。
     nanosig_add_test_program(nanosig_test_signal_null_slot unit/test_signal_null_slot.c)

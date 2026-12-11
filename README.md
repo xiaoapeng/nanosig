@@ -14,13 +14,49 @@ signal 是「发生了某事」的通知，slot 是收到通知后执行的回�
 ## 接入前要满足的四件事
 
 1. **两个头文件路径**：`include/` 和 `platform/<你的平台>/`。六个后端各有一份同名 `nanosig_platform_port.h`，靠 include 路径选中——选错会在编译期直接报错，不会悄悄用错平台。另外，`include/nanosig/nanosig_version.h.in` 要生成成 `nanosig_version.h`：把里面的 `@PROJECT_VERSION_*@` 换成 `0` / `1` / `0`，版本串换成 `"0.1.0"`。
-2. **编译这些文件**：`src/nanosig.c`、`src/ns_timer.c`、`src/ns_broker.c`、`src/ns_formatio.c`、`src/ns_debug.c`、`src/ds/ns_hashtbl.c`、`src/ds/ns_mpsc_record_ring.c`、`src/ds/ns_rbtree.c`、`src/ds/ns_ringbuf.c`，加 `platform/<你的平台>/port.c`（裸机没有 broker，`src/ns_broker.c` 与 `src/ds/ns_hashtbl.c` 不编入）。
+2. **编译这些文件**：`src/nanosig.c`、`src/ns_default_loop.c`、`src/ns_timer.c`、`src/ns_broker.c`、`src/ns_formatio.c`、`src/ns_debug.c`、`src/ds/ns_hashtbl.c`、`src/ds/ns_mpsc_record_ring.c`、`src/ds/ns_rbtree.c`、`src/ds/ns_ringbuf.c`，加 `platform/<你的平台>/port.c`（裸机没有 broker，`src/ns_broker.c` 与 `src/ds/ns_hashtbl.c` 不编入）。
 3. **平台前提**：C11 编译器；Linux / macOS 另需 pthread；Windows 无外部依赖；FreeRTOS 需要 queue set（`configUSE_QUEUE_SETS=1`）；Zephyr 需要 `CONFIG_POLL=y`；裸机需要你自己提供一个**微秒、单调不减、永不回绕的 64 位时钟函数**，并在 `ns_init()` 之前用 `ns_baremetal_set_now_us()` 装进去。
 4. **broker 栈编译定义**：手工编译含 broker 的后端时，必须定义 `NANOSIG_BROKER_STACK_SIZE`，例如 `-DNANOSIG_BROKER_STACK_SIZE=0`；单位是字节，`0` 表示平台默认值。CMake target 和 Zephyr module 会自动注入，裸机不编入 broker，无需此定义。平台默认值、最小栈限制及 RTOS 回调栈预算见 [broker 线程的栈](platform/README.md#broker-线程的栈)。
 
 程序入口固定一对：`ns_init()` 一次，`ns_shutdown()` 最后调一次。
 
 CMake 的平台、日志、格式化缓冲和数据结构参数见 [构建与模块配置](docs/BUILD_CONFIG.md)。
+
+## 应用模块自动注册
+
+应用链接 `nanosig::modules` 并引入 `<nanosig/nanosig_module.h>`。模块在自己的源文件中调用导出宏，`init` 的签名为 `int (void)`，`deinit` 的签名为 `void (void)`。
+
+```c
+ns_biz_module_export(heartbeat_init, heartbeat_deinit);
+```
+
+驱动、中间层和业务依次使用 `ns_driver_module_export`、`ns_mid_module_export` 和 `ns_biz_module_export`，默认子级别为 `5`。有同层依赖时可用 `ns_driver_module_level0_export` 到 `ns_driver_module_level9_export`，中间层和业务有相同的分级宏。EH 风格的 `ns_module_levelN_export` 对应业务层。同一级别按映像内的记录顺序遍历。
+
+应用在启动阶段调用 `ns_module_init()`，在停止循环后调用 `ns_module_deinit()`。模块的 `init` 失败时，先自行清理本次调用中申请的资源。框架逆序调用所有已启动模块的 `deinit`，再返回原始初始化错误。需要 loop 的回调可以查询应用通过 `ns_loop_set_default()` 登记的实例。应用销毁 loop 前应撤销登记，并等待借用者结束。
+
+有模块源码时，可以参考 EH 把它编成 `OBJECT` 库并直接链接到应用。
+
+```cmake
+add_library(app_modules OBJECT heartbeat.c)
+target_link_libraries(app_modules PRIVATE nanosig::modules)
+target_link_libraries(my_app PRIVATE nanosig::modules app_modules)
+```
+
+静态库里的注册记录会保留在对象文件中。普通静态库链接只提取用于解析未定义符号的成员，仅靠注册宏生效的成员需要显式加载。CMake 3.24 及以上可对承载模块的静态库使用以下写法（要求工具链支持 `WHOLE_ARCHIVE`）。
+
+```cmake
+target_link_libraries(my_app PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,app_modules_archive>")
+```
+
+FLY 的 ARM GNU 交叉工具链未声明上述 CMake 特性时，可以在应用里对指定库传递链接器参数。
+
+```cmake
+target_link_libraries(my_app "-Wl,--whole-archive" app_modules_archive "-Wl,--no-whole-archive")
+```
+
+Apple 链接器对应的参数是 `-force_load`，也只作用于指定的归档。
+
+使用自定义 ELF 链接脚本时，可在只读区域对齐并用 `KEEP(*(SORT(.ns_init_fini_array.*)))` 收集已进入最终链接的模块记录，导出 `__start_ns_init_fini_array` 和 `__end_ns_init_fini_array`，再调用 `nanosig_add_modules(... PROVIDED_LINKER_SECTION)`。注册和遍历参考了 [eventhub-os 的模块实现](https://github.com/xiaoapeng/eventhub_os/blob/98b4ceb/src/eh_core.c#L379)。
 
 ## 调试输出怎么接
 

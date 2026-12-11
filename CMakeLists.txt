@@ -20,6 +20,7 @@ include(cmake/Sanitizers.cmake)
 include(cmake/Coverage.cmake)
 include(cmake/SanitizeAll.cmake)
 include(cmake/ModuleConfig.cmake)
+include(cmake/ModuleRegistry.cmake)
 include(cmake/TestPrograms.cmake)
 
 if(UNIX)
@@ -54,6 +55,7 @@ endif()
 # 那样的门永远"通过"却什么都没验证）。
 set(NANOSIG_LIB_SOURCES
     src/nanosig.c
+    src/ns_default_loop.c
     ${NANOSIG_BROKER_SOURCES}
     src/ns_timer.c
     src/ns_formatio.c
@@ -92,6 +94,12 @@ nanosig_apply_module_config(nanosig)
 nanosig_apply_private_warnings(nanosig)
 nanosig_apply_sanitizers(nanosig)
 nanosig_apply_coverage(nanosig)
+
+nanosig_add_modules(nanosig_modules nanosig)
+add_library(nanosig::modules ALIAS nanosig_modules)
+nanosig_apply_private_warnings(nanosig_modules)
+nanosig_apply_sanitizers(nanosig_modules)
+nanosig_apply_coverage(nanosig_modules)
 
 enable_testing()
 add_subdirectory(test)

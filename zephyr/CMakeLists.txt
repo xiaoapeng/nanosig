@@ -71,6 +71,7 @@ if(CONFIG_NANOSIG_ZEPHYR)
 
     zephyr_library_sources(
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/nanosig.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/ns_default_loop.c
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/ns_broker.c
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/ns_timer.c
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/ns_formatio.c
