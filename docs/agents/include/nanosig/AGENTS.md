@@ -1,54 +1,17 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-05-16 | Updated: 2026-05-24 -->
+# 公开 API 契约
 
-# nanosig
+每个公开声明和宏都要有中文文档注释。涉及资源时写清所有者、并发前提、失败后状态和释放时机。返回状态的函数用 `int` 和 [ns_status_t](../../../../include/nanosig/nanosig_status.h) 中的值。
 
-## Purpose
-Guidance for source directory `include/nanosig/`, which defines the public nanosig API surface for lifecycle, loop, signal, timer, and future safety extension points.
+## 信号与目标 loop
 
-## Key Files
-| File | Description |
-|------|-------------|
-| `nanosig.h` | Umbrella header, version constants, status codes, and global lifecycle APIs. |
-| `nanosig_loop.h` | Opaque loop type, loop configuration, and loop lifecycle/run APIs. |
-| `nanosig_signal.h` | Signal/connection types, function-like macros, slot connection APIs, and raw emit API. |
-| `nanosig_timer.h` | Timer type with embedded no-payload signal and timer lifecycle APIs. |
-| `nanosig_safety.h` | Reserved future v2 safety/ISR extension point; currently does not expose `__safety`. |
+- [loop](../../../../include/nanosig/nanosig_loop.h) 是不透明句柄。`ns_loop_create` 创建的 loop 不绑定线程。默认 loop 仅供组件借用，销毁前撤销登记并等借用者退出。
+- [连接](../../../../include/nanosig/nanosig_signal.h)统一由 `ns_signal_connect` 接收非空 `target_loop`。`ns_signal_connect_typed` 调用同一底层函数，保留 payload 对齐检查和 C11 的 `_Generic` 槽函数签名检查。用[宏展开测试](../../../../test/unit/test_macro_expansion.c)覆盖普通与无载荷信号的 typed 和 raw 调用。
+- `ns_no_payload_t` 只标识类型。发送用 `NS_NO_PAYLOAD`，长度计算和入队复制均为 0 字节。两种信号共用一组接口。
+- 调用方持有 `ns_signal_t` 和 `ns_connection_t`。静态或结构体内的信号也用 `ns_signal_init(&sig, type)` 初始化。逐个 `ns_signal_disconnect` 后再 `ns_signal_deinit(&sig)`。`ns_signal_disconnect_all` 仅作清理兜底。断开不撤回已入队的回调，`user_data` 必须存活到回调结束。
 
-## Subdirectories
-| Directory | Purpose |
-|-----------|---------|
-| _None_ | Public API is currently flat. |
+## 定时器与 watcher
 
-## For AI Agents
+- [定时器](../../../../include/nanosig/nanosig_timer.h)由调用方提供存储，首成员 `ns_signal_t signal` 只发无载荷事件。间隔用 `ns_time_us_t`（64 位无符号微秒），属性用 `NS_TIMER_ATTR_*` 位图。同一对象的操作由调用方串行化。初始化成功后，取消已停止的定时器也应返回 `NS_OK`。
+- [watcher](../../../../include/nanosig/nanosig_broker.h)由调用方清零并初始化。成功注册后先注销再销毁。handler 在 broker 线程上执行，需转交 loop 时发送应用自己的信号。
 
-### Working In `include/nanosig/`
-- Every public API declaration and public macro must have a Chinese doc comment.
-- Keep function-wrapper public macros lowercase with the `ns_signal_*` prefix, for example `ns_signal_connect_typed(...)`, `ns_signal_emit(...)`, `ns_signal_init(...)`, and `ns_signal_deinit(...)`; use uppercase for declaration, payload metadata, and type-only macros.
-- Do not reintroduce public `__safety` annotations unless the user explicitly changes the PD decision.
-- Use designated initializers in public examples and configuration structs.
-- Do not add low-level function pairs that only differ by default-vs-explicit target parameters. `ns_signal_connect` uses an explicit non-nullable `target_loop` parameter (loop does not bind to threads); wrapper macros keep ergonomic names.
-- Keep `ns_no_payload_t` as a type marker only: public macros must map it to `payload_size == 0`, no-payload emit uses `NS_NO_PAYLOAD`, and implementations must copy 0 payload bytes for it.
-- Support static and struct-owned signals as caller-owned `ns_signal_t` storage initialized through `ns_signal_init(signal, payload_type)` and cleaned with `ns_signal_deinit(signal)` after connections are disconnected. Do not reintroduce legacy signal config objects or aggregate/static signal initializer macros; connection resources are released by `ns_signal_disconnect`, with `ns_signal_disconnect_all` as a teardown escape hatch.
-
-### Testing Requirements
-- Run C11 syntax checks against all demo files after header edits.
-- Reconfigure/build the scaffold when changing include dependencies.
-
-### Common Patterns
-- Opaque handles use forward declarations such as `typedef struct ns_loop ns_loop_t;`.
-- Public functions return `int` status codes from `ns_status_t`.
-- `ns_signal_t` is visible for caller-owned/static storage; its internal mutex pointer is initialized by `ns_signal_init`.
-- `ns_loop_t` remains the public event-loop type; loop ownership is explicit, and signal connections use a non-null target loop.
-- Signal connect macros must cover payload/no-payload and current-loop/explicit-loop combinations without adding a separate `0` function family; no-payload signals use `ns_no_payload_t` and `NS_NO_PAYLOAD`.
-- `ns_timer_t` is caller-owned storage; its first field is `ns_signal_t signal`, timer callbacks connect to that no-payload signal, intervals are `uint64_t` microseconds, and attr bits follow `NS_TIMER_ATTR_*`. `ns_timer_cancel` is valid for any successfully created timer and is a no-op success path when it is not running.
-
-## Dependencies
-
-### Internal
-- `nanosig.h` includes loop, signal, and timer headers after declaring lifecycle/status APIs.
-
-### External
-- Standard C headers: `stddef.h`, `stdint.h`.
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->
+修改上述契约时同步[设计说明](../../../API_DESIGN.md)和[示例](../../demos/AGENTS.md)。变更 loop 或连接语义时同步[显式传参约定](../../../THREAD_LOOP_BINDING.md)。按[头文件验证要求](../AGENTS.md)检查 C 和 C++ 调用方。

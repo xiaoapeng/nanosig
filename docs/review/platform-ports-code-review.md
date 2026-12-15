@@ -34,7 +34,7 @@ entries:
     closed_date: "2026-10-24"
     location: "docs/review/platform-ports-code-review.md#PORT-021"
     locations:
-      - "platform/README.md:156"
+      - "platform/README.md:94"
   - id: "PORT-022"
     module: "platform-ports"
     status: "closed-fixed"
@@ -122,7 +122,7 @@ entries:
       - "platform/linux/port.c:439"
       - "platform/windows/port.c:331"
       - "include/nanosig/nanosig_port.h:503"
-      - "platform/README.md:41"
+      - "platform/README.md:79"
   - id: "PORT-026"
     module: "platform-ports"
     status: "closed-fixed"
@@ -138,7 +138,7 @@ entries:
       - "platform/linux/port.c:402"
       - "platform/macos/port.c:419"
       - "include/nanosig/nanosig_port.h:534"
-      - "platform/README.md:175"
+      - "platform/README.md:79"
       - "test/unit/test_platform_backend.c:908"
   - id: "PORT-027"
     module: "platform-ports"
@@ -181,8 +181,8 @@ entries:
     closed_date: "2026-10-24"
     location: "docs/review/platform-ports-code-review.md#PORT-029"
     locations:
-      - "platform/README.md:135"
-      - "platform/README.md:294"
+      - "platform/README.md:77"
+      - "platform/README.md:97"
       - "platform/windows/nanosig_platform_port.h:44"
       - "platform/windows/port.c:443"
   - id: "PLATFORM-001"
@@ -350,7 +350,7 @@ entries:
     location: "docs/review/platform-ports-code-review.md#PORT-033"
     locations:
       - "src/ns_broker.c:551"
-      - "platform/README.md:67"
+      - "platform/README.md:61"
   - id: "PORT-034"
     module: "platform-ports"
     status: "closed-fixed"
@@ -1032,7 +1032,7 @@ exit=1
 src/ns_broker.c:551
 CMakeLists.txt:55
 CMakeLists.txt:172
-platform/README.md:67
+platform/README.md:61
 
 ---
 
@@ -1318,7 +1318,7 @@ platform/windows/port.c:152
 与实际 `_beginthreadex` 行为不符。
 
 #### 定位
-platform/README.md:156
+platform/README.md:94
 
 ---
 
@@ -1367,8 +1367,8 @@ Windows completion 说明改为"可返回多个（WFMO 报告首个 + 零超时�
   handle 同时 signaled 时一次拿到 2 个 completion，数组规划（如 `count <= 1`）失效。
 
 #### 定位
-platform/README.md:135
-platform/README.md:294
+platform/README.md:77
+platform/README.md:97
 platform/windows/nanosig_platform_port.h:44
 platform/windows/port.c:443
 
@@ -1492,7 +1492,7 @@ platform/windows/port.c:479
 platform/linux/port.c:402
 platform/macos/port.c:419
 include/nanosig/nanosig_port.h:534
-platform/README.md:175
+platform/README.md:79
 test/unit/test_platform_backend.c:908
 
 ---
@@ -1633,7 +1633,7 @@ platform/macos/port.c:508
 platform/linux/port.c:439
 platform/windows/port.c:331
 include/nanosig/nanosig_port.h:503
-platform/README.md:41
+platform/README.md:79
 
 ---
 

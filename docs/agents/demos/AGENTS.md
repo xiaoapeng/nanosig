@@ -1,51 +1,9 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-05-16 | Updated: 2026-05-24 -->
+# 可运行示例
 
-# demos
+在 [demos/CMakeLists.txt](../../../demos/CMakeLists.txt) 用 `nanosig_add_test_program` 注册示例，可能阻塞的用例设置 `TIMEOUT`。示例要能链接并退出，以退出码判定结果。修改公开用法时同步[示例说明](../../../demos/README.md)和 [API 设计](../../API_DESIGN.md)。
 
-## Purpose
-Guidance for source directory `demos/`, which contains API review demos. They are examples for reviewing call shape and are intentionally kept as syntax-only checks.
+- **信号**参考[同线程](../../../demos/demo_same_thread.c)和[跨线程](../../../demos/demo_cross_thread.c)示例。有载荷和无载荷信号都要演示如何指定目标 loop。`ns_signal_init` 和 `ns_signal_deinit` 传地址，`ns_signal_connect_typed` 和 `ns_signal_emit` 传对象名。
+- **定时器**参考[跨线程定时器](../../../demos/demo_timer_cross_thread.c)。`ns_timer_init` 失败时跳过定时器清理，成功后可直接取消，无需另设创建或启动标志。断开 `timer.signal` 的连接后再销毁定时器。
+- **watcher**用 `ns_platform_event_t` 触发就绪。handler 读净事件源，随后[就地处理](../../../demos/demo_watcher_ready.c)或[发信号回 loop](../../../demos/demo_watcher_loop.c)。把会等待 broker 的注册、注销和关闭操作留给应用线程。
 
-## Key Files
-| File | Description |
-|------|-------------|
-| `README.md` | Explains why demos are review-only. |
-| `demo_same_thread.c` | Shows same-thread loop creation, typed connection, emit, disconnect, and teardown. |
-| `demo_cross_thread.c` | Sketches producer/consumer threads where the consumer thread owns the target loop. |
-| `demo_timer_cross_thread.c` | Sketches repeating timer creation, embedded timer signal connection, and cross-loop delivery. |
-
-## Subdirectories
-| Directory | Purpose |
-|-----------|---------|
-| _None_ | Demo sources are currently flat. |
-
-## For AI Agents
-
-### Working In `demos/`
-- Keep examples readable and explicit; use `.field = value` designated initializers.
-- Every example that acquires multiple resources must use kernel-style `goto` cleanup labels and release each successfully initialized resource on every failure path.
-- Do not wire these files into CMake as linked executables until the corresponding implementation can link them.
-- Keep demo API usage synchronized with `docs/API_DESIGN.md`.
-- Keep at least one demo covering no-payload signal usage and one demo covering explicit target-loop connection usage.
-
-### Testing Requirements
-- Run `ctest --preset windows-release` or `cmake --build --preset windows-release --target api-compile-checks`.
-
-### Common Patterns
-- Define payload structs explicitly.
-- Define signals as `ns_signal_t name;`, initialize them with `ns_signal_init(&name, payload_type)`, and deinitialize each successful init with `ns_signal_deinit(name)`.
-- Define no-payload signals the same way, using `ns_signal_init(&name, ns_no_payload_t)`.
-- Use `ns_signal_connect_typed(...)` / `ns_signal_emit(...)` for both payload and no-payload signals; no-payload emit passes `NS_NO_PAYLOAD`.
-- Use `_to` connect macros only when the example is intentionally showing an explicit `ns_loop_t *` target.
-- Do not instantiate or copy `ns_no_payload_t`; it is a type marker only and maps to a 0-byte payload.
-- Timer demos use caller-owned `ns_timer_t`, connect slots to `timer.signal`, use `uint64_t` microsecond intervals, and pass `NS_TIMER_ATTR_*` bitmaps to `ns_timer_init`. Do not add `timer_started` / `timer_created` flags; route cleanup labels so failed create skips timer teardown, and call `ns_timer_cancel` directly after successful create when a cleanup path needs it.
-
-## Dependencies
-
-### Internal
-- Includes `include/nanosig/nanosig.h`.
-
-### External
-- C11 compiler for syntax checks.
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->
+启用 `NANOSIG_BUILD_DEMOS=ON` 后构建。以 macOS 为例，运行 `ctest --preset macos-release -R '^nanosig_demo_' --no-tests=error`。确认预期示例均被执行且通过。`api-compile-checks` 单独验证编译契约。

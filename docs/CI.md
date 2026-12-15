@@ -1,135 +1,121 @@
 # CI 流程
 
-nanosig 的持续集成分为两条流水线：快速 CI（`ci.yml`，push / PR 触发）和夜间 CI（`nightly.yml`，定时 + 手动触发）。两者共用 `CMakePresets.json` 中的预置和 `cmake/Sanitizers.cmake`、`cmake/SanitizeAll.cmake` 审计管道。
+## 本地复现
+
+从仓库根目录运行。先用 `cmake --list-presets` 确认本机可选项。[预置文件](../CMakePresets.json)采用格式版本 6，需要 CMake 3.25+。Linux 和 macOS 使用 Make，Windows 使用 Ninja 和 MinGW-w64。
+
+**Linux 和 macOS**　下面以 macOS 的 UBSan 为例。换成 `linux-debug-ubsan` 可在 Linux 重现同类检查。只验证普通构建时用 `macos-release` 或 `linux-release`。
+
+```sh
+preset=macos-debug-ubsan
+cmake --preset "$preset"
+cmake --build --preset "$preset"
+cmake --build --preset "$preset" --target api-compile-checks
+ctest --preset "$preset" -LE nightly --no-tests=error
+cmake --build --preset "$preset" --target sanitize-all
+```
+
+**Windows**　源码使用 GNU 扩展，broker 测试依赖 POSIX 线程。用 `gcc -v` 确认 `Thread model` 是 `posix`，再按 CI 显式指定编译器。
+
+```powershell
+cmake --preset windows-release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build --preset windows-release
+ctest --preset windows-release -LE nightly --no-tests=error
+```
+
+**核对结果**　用 `ctest --test-dir build -N -LE nightly` 查看实际登记的用例，再对照测试输出检查目标用例已运行且通过。上例额外使用 `--no-tests=error`，让空测试集直接报错。宿主和 FreeRTOS 预置共用 `build/`，**切换预置后先重新配置再构建**。裸机预置各用独立的 `build-baremetal-*` 目录。若曾关闭测试或修改参数，检查构建目录内的 CMakeCache.txt。自定义[模块配置](BUILD_CONFIG.md#工具模块入口)会保留。
+
+**区分运行和审计。** CTest 执行测试，`sanitize-all` 另做[静态检查](#sanitizer-与-sanitize-all)。Release 预置没有启用 sanitizer，输出 `no sanitizer enabled` 表示没有运行审计。
 
 ## 总览
 
-| 流水线 | 文件 | 触发 | 作用 |
-|--------|------|------|------|
-| 快速 CI | `.github/workflows/ci.yml` | `pull_request`、push 到 `master` | 平台矩阵 + ASAN/UBSAN/Release + `sanitize-all` 审计，跑 `ctest -LE nightly`（排除长时用例） |
-| 夜间 CI | `.github/workflows/nightly.yml` | `schedule`（`17 2 * * *` UTC）+ `workflow_dispatch` | Linux ThreadSanitizer，跑**完整**测试集（含 `nightly` 标签的长时用例） |
+| 任务 | 工作流 | 覆盖 |
+|---|---|---|
+| PR 或推送到 `master` | [快速 CI](../.github/workflows/ci.yml) | 桌面、FreeRTOS、裸机和 Zephyr。CTest 排除 `nightly` 标签。 |
+| 每天 02:17 UTC 或手动指定分支 | [夜间 CI](../.github/workflows/nightly.yml) | Linux ThreadSanitizer 运行完整 CTest，包含长时集成用例。 |
 
-设计原则：push / PR 必须快，只跑快速 + stress 套件；耗时的长稳定性用例和 TSAN 放到夜间，避免拖慢日常反馈。
-
-### 编译警告即错误
-
-所有平台默认开启 `-Werror`（MSVC 为 `/WX`），由 `cmake/CompileWarnings.cmake` 中的
-`NANOSIG_WERROR` 选项控制，默认 `ON`；Zephyr 侧通过
-`test/zephyr/prj.conf` 的 `CONFIG_COMPILER_WARNINGS_AS_ERRORS=y` 对齐。
-
-- 新增警告会直接让对应平台的 CI job 失败，**修代码，不要关开关**。
-- 本地临时绕过：`cmake --preset <preset> -DNANOSIG_WERROR=OFF`（仅限本机调试，不得进提交）。
-- 编译器升级（如 CI 的 gcc 13 → 14）可能引入全新警告，届时要跟一次修复。
+工作流列出会运行的作业。合并前按[交付规则](../AGENTS.md#提交与交付)和当前 PR 的必需检查核对同一提交。
 
 ## 快速 CI（`ci.yml`）
 
-六个并行 job：
+| 作业 | 运行环境和配置 | 需要核对 |
+|---|---|---|
+| `linux` | Ubuntu，ASan、UBSan、Release | 各预置运行 CTest 和 `sanitize-all`。Release 另跑 `python3 cmake/scripts/review_docs.py validate`。 |
+| `macos` | macOS，ASan、UBSan、Release | 各预置运行 CTest 和 `sanitize-all`。若 ASan 在首个测试前挂起，查 dyld 与 ASan 初始化栈及 runner 镜像版本。 |
+| `windows` | Windows，`windows-release` | 运行 CTest，`sanitize-all` 只输出提示。仓库另有 `windows-debug-asan` 预置，快速 CI 不使用它。 |
+| [`freertos`](#freertos) | Ubuntu、macOS 各自串行跑 Release、ASan、UBSan | 每轮都运行宿主 POSIX 移植测试，不调用 `sanitize-all`。 |
+| [`baremetal`](#baremetal) | Ubuntu，Debug、ASan、UBSan | 三轮均检查 watcher 链接失败并执行 CTest，后两轮另跑 `sanitize-all`。 |
+| [`zephyr`](#zephyr) | Ubuntu，Zephyr `native_sim/native/64` | 直接运行 ztest 可执行文件。 |
 
-### `linux`
+[常规目标](../cmake/CompileWarnings.cmake)默认启用 `NANOSIG_WERROR=ON`，[Zephyr 测试应用](../test/zephyr/prj.conf)启用 `CONFIG_COMPILER_WARNINGS_AS_ERRORS=y`。出现新警告时修正代码，保留这两项检查。
 
-- runner：`ubuntu-latest`
-- 矩阵：`linux-debug-asan`、`linux-debug-ubsan`、`linux-release`
-- 步骤：Configure → Build → Test（`ctest --preset <preset> -LE nightly`）→ Audits（`cmake --build --preset <preset> --target sanitize-all`）
+### FreeRTOS
 
-### `windows`
+依次用 `freertos-release`、`freertos-debug-asan`、`freertos-debug-ubsan` 执行[本地复现](#本地复现)中的配置、构建和 CTest。[FreeRTOSPosix.cmake](../cmake/FreeRTOSPosix.cmake) 通过 FetchContent 获取 FreeRTOS-Kernel V11.1.0。macOS 让 pthread 使用宿主默认栈，Linux 使用上游 POSIX 移植。升级内核后若补丁定位失败，核对 `pthread_attr_setstacksize` 的调用位置。
 
-- runner：`windows-latest`
-- 工具链：MinGW-w64 GCC（`C:\mingw64`）。源码使用 GNU 扩展且 broker 测试依赖 POSIX 线程，**MSVC / clang-cl 无法编译本树**，因此必须用 GNU 工具链。
-- 预置：`windows-release`，配置时显式指定 `-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`
-- 步骤：Configure → Build → Test（`-LE nightly`）→ Audits。Windows 无 sanitizer 预置，`sanitize-all` 退化为空操作审计。
+检查 waitset、broker、MPSC 抢占和平台头契约用例。该移植在 TSAN 下曾于测试前挂起，线程竞争由 Linux 宿主夜间作业另测。验证 Cortex-M 上的实际抢占交错见 [MCXN947 实机回归](../test/hardware/README.md)。
 
-### `macos`
+### Baremetal
 
-- runner：`macos-latest`
-- 矩阵：`macos-debug-asan`、`macos-debug-ubsan`、`macos-release`
-- 步骤：Configure → Build → Test（`-LE nightly`）→ Audits
-- 备注：某些 runner 镜像上 `macos-debug-asan` 会在 dyld 启动阶段挂起（ASAN shadow 初始化死锁）。若 CI 卡在 ASAN 入口，需先从矩阵移除该项，待镜像 / Apple Clang ASAN 运行时更新后再加回；UBSAN 与 release 不受影响。
+用 `baremetal-debug`、`baremetal-debug-asan`、`baremetal-debug-ubsan` 在宿主工具链下运行。配置时 CMake 用[负向用例](../test/baremetal/no_watcher.c)尝试链接 `ns_watcher_init`。裸机不提供 watcher，预期看到 `baremetal: ns_watcher_init correctly absent (link-time gate ok)`。配置中止时核对链接诊断，排除头文件缺失和语法错误。运行时用假时钟验证轮询与定时器。
 
-### `freertos`
+### Zephyr
 
-- runner：`ubuntu-latest` + `macos-latest`（`fail-fast: false`，`timeout-minutes: 20`）
-- 预置：`freertos-release`、`freertos-debug-asan`、`freertos-debug-ubsan`，通过 FetchContent 拉取固定版本 FreeRTOS-Kernel（V11.1.0）
-- 步骤：对三个预置各跑 Configure → Build → Test（`-LE nightly`）。注册 FreeRTOS 契约测试与编译期平台契约检查 `nanosig_api_check_platform_contract`（带 FreeRTOS SDK include 目录的 `-fsyntax-only` 检查，随 ctest 自动执行），不跑 `sanitize-all`。
-- TSAN 不覆盖：freertos harness 在 `NANOSIG_ENABLE_TSAN=ON` 下 POSIX port 挂死（无输出），故不提供 `freertos-debug-tsan` 预置；线程竞态检查由 `linux-debug-tsan` 夜间流水线承担。
-- macOS 会在 `cmake/FreeRTOSPosix.cmake` 中应用带保护的 pthread 栈补丁；Linux 使用未改动的上游 POSIX port。
+在 Linux 准备 Zephyr v3.7.0 的 west 工作区、Ninja、设备树编译器和 Zephyr Python 依赖，完整安装步骤见[工作流](../.github/workflows/ci.yml)。从 nanosig 根目录记录路径，进入已初始化的 west 工作区。以下假设该工作区位于当前目录下的 `zephyrproject`。
 
-### `baremetal`
+```sh
+nanosig_root=$PWD
+cd zephyrproject
+export ZEPHYR_TOOLCHAIN_VARIANT=host
+west build -b native_sim/native/64 -d build-nanosig "$nanosig_root/test/zephyr"
+./build-nanosig/zephyr/zephyr.exe
+```
 
-- runner：`ubuntu-latest`（`timeout-minutes: 10`）。后端是**能力子集**：只提供 `init` / `shutdown` / `clock_monotonic_us` 三个 `ns_platform_*` 功能符号，其余原语不产生符号、引用即链接期失败。
-- 预置：`baremetal-debug`、`baremetal-debug-asan`、`baremetal-debug-ubsan`，**同一个 job 内串行**跑（不拆 matrix：三次 configure 共享 checkout，拆开只会把必需检查从 10 项撑到 13 项）。
-- 无外部 SDK：host 工具链直接编 `platform/baremetal/port.c`，ASAN/UBSAN 两套额外跑 `sanitize-all` 审计。
-- 不跑 `nightly` 标签用例（该后端没有此类用例，`-LE nightly` 仅为与其他 job 一致）。
-- 负向链接门在 **configure 期**执行：把库源与 `test/baremetal/no_watcher.c` 一起编进 `try_compile`，要求链接**失败**且输出里确实出现 `ns_watcher_init` 的未定义符号；若失败原因与符号无关（include 路径错等），也会 `FATAL_ERROR`。
-
-### `zephyr`
-
-- runner：`ubuntu-latest`（`timeout-minutes: 30`）。Zephyr `native_sim` 是宿主架构 POSIX 板，仅在 Linux 上运行。
-- 钉版：Zephyr 3.7 LTS（tag `v3.7.0`），`west init` 后 `west update --narrow -o=--depth=1`。`native_sim` 使用宿主工具链，**不下载 Zephyr SDK**。
-- 仓库经 `EXTRA_ZEPHYR_MODULES` 作为额外 module 注入（`zephyr/module.yml`）。
-- 步骤：安装 `ninja-build` / `device-tree-compiler` / `west` / Zephyr Python requirements → `west build -b native_sim/native/64 -d build-nanosig test/zephyr` → 运行 `build-nanosig/zephyr/zephyr.exe`（ztest）。
-- 该 job 为 PR 阻塞必需检查；分支保护由 9 项更新为 **10 项**必需检查（新增裸机 job 后为 **11 项**）。
-- 不承诺：真实 tick 精度、栈溢出停机、SMP 竞态、非 signal 类 `k_poll` 对象。
-- 可选：nightly Zephyr 运行**非规格要求**。
+[测试工程](../test/zephyr/CMakeLists.txt)用 `EXTRA_ZEPHYR_MODULES` 加载本仓库。确认 [`nanosig_zephyr` 测试套件](../test/zephyr/src/main.c)通过。该路径使用宿主工具链，覆盖 `k_poll_signal`、线程和 broker。实板 tick 精度、栈溢出与 SMP 行为需要单独验证。
 
 ## 夜间 CI（`nightly.yml`）
 
-- 触发：`schedule`（每天 `17 2 * * *` UTC）+ `workflow_dispatch`（可指定分支，便于验证特性分支）
-- job `linux-tsan`：`ubuntu-latest`，预置 `linux-debug-tsan`
-- 步骤：Configure TSAN → Build → Test。**不加 `-LE nightly`**，运行全部用例，包括 `ci.yml` 刻意跳过的长时用例。
-
-## 测试标签与 `-LE nightly`
-
-测试在 `CMakeLists.txt` 中通过 `LABELS` 打标签，`ctest -LE nightly` 表示排除带 `nightly` 标签的用例。
-
-| 用例 | 标签 | 是否在快速 CI 运行 |
-|------|------|--------------------|
-| `nanosig_test_integration_layer1` / `layer2` | `integration;quick` | 是 |
-| `nanosig_test_scenario_*` | `integration;quick` | 是 |
-| `nanosig_test_mpsc_record_ring_stress` | `stress;long-stability` | 是（通过 `ENVIRONMENT` 限制为 20 秒） |
-| `nanosig_test_integration_layer3` | `integration;nightly` | 否（仅夜间） |
-| `nanosig_test_integration_hive` | `integration;nightly;long-stability` | 否（仅夜间） |
-
-常规编译 / 测试时，MPSC 压力测试通过 CMake `ENVIRONMENT` 属性固定为 20 秒（`NS_MPSC_RECORD_RING_STRESS_DURATION_SEC=20`）。完整稳定性验证可手动运行测试二进制、去掉该环境变量覆盖，使用默认时长。
-
-## API 编译期契约检查（`api-compile-checks`）
-
-- `nanosig_add_api_compile_check`（`cmake/ApiCompileChecks.cmake`）为每个契约 TU 生成 `-fsyntax-only` 的自定义目标与同名 ctest 用例；可选 `DEFINES` / `INCLUDE_DIRS` 追加编译宏与头文件路径。所有检查都带上当前平台的 include 目录，因此检查的是**真实平台类型**，不是伪装的宏分支。
-- host 预设：`api-compile-checks` 覆盖 macro-matrix、broker、data-structures、types、cpp-compat，以及平台契约 TU（`test_platform_contract_compile.c`）。跨平台类型正确性由各平台 CI 的真实编译承担（Windows / FreeRTOS / Zephyr 各自的工具链），host 上不再伪造其它平台的 SDK 类型。
-- `NANOSIG_PLATFORM=freertos`：同样注册 `api-compile-checks`（平台契约，带 `NANOSIG_FREERTOS_INCLUDE_DIRS` 的 SDK 头路径），并由 `ctest --preset freertos-* -LE nightly` 自动执行。
-
-## Sanitizer 与 `sanitize-all`
-
-- 开关：`NANOSIG_ENABLE_ASAN`、`NANOSIG_ENABLE_TSAN`、`NANOSIG_ENABLE_UBSAN`（见 `cmake/Sanitizers.cmake`）。ASAN 与 TSAN 互斥。
-- `sanitize-all` 目标由 `cmake/SanitizeAll.cmake` 生成：按已启用的 sanitizer 派生 `nanosig_audit_<kind>` 子目标，执行 A1 api-contract、A2 config、A3 headers、A4 encoding 审计管道（`cmake/scripts/audit_runner.sh`）。该目标**不运行 ctest**，测试由 CI 的 Test 步骤负责。
-- TSAN 仅在 Linux 夜间流水线作为权威门槛；Windows 忽略 TSAN 请求。
-
-## 本地复现
+在 Linux 上复现 `linux-tsan` 时，保留全部测试。
 
 ```sh
-# 快速路径（与 ci.yml 一致）
-cmake --preset <preset>                 # linux- | macos- | windows- + {release,debug-asan,debug-ubsan}
-cmake --build --preset <preset>
-ctest --preset <preset> -LE nightly
-cmake --build --preset <preset> --target sanitize-all
-
-# 裸机后端（能力子集；三套预置 + 契约测试）
-cmake --preset baremetal-debug && cmake --build --preset baremetal-debug \
-  && ctest --preset baremetal-debug -LE nightly
-
-# 完整路径（与 nightly.yml 一致，需 Linux + clang/gcc）
 cmake --preset linux-debug-tsan
 cmake --build --preset linux-debug-tsan
 ctest --preset linux-debug-tsan
-
-# 本地手动触发夜间流水线（验证特性分支）
-gh workflow run nightly.yml --ref <branch>
-gh run watch
 ```
 
-预置列表（`CMakePresets.json`）：`linux-release`、`linux-debug-asan`、`linux-debug-tsan`、`linux-debug-ubsan`、`linux-coverage`、`macos-release`、`macos-debug-asan`、`macos-debug-ubsan`、`windows-release`、`windows-debug-asan`、`freertos-release`、`freertos-debug-asan`、`freertos-debug-ubsan`、`baremetal-debug`、`baremetal-debug-asan`、`baremetal-debug-ubsan`。
+在 GitHub 上手动验证已推送的特性分支时，先确认分支名与目标提交。触发后按分支、提交 SHA 和触发时间选中本次运行，再用 `gh run watch <运行编号> --exit-status` 跟踪结果。
 
-## 已知限制
+```sh
+branch=$(git branch --show-current)
+gh workflow run nightly.yml --ref "$branch"
+gh run list --workflow nightly.yml --branch "$branch" --event workflow_dispatch \
+  --json databaseId,headSha,createdAt,status,conclusion,url
+```
 
-- 本地 macOS TSAN 构建（`-DNANOSIG_ENABLE_TSAN=ON`）会产生库内部误报：Apple TSAN 不建模 macOS wakeup 的握手同步，导致 broker 与 loop 之间的访问被误判为竞争。权威门槛始终是 Linux TSAN 夜间流水线。
-- `macos-debug-asan` 存在 runner 镜像相关的启动挂起风险（见上文 `macos` job 备注）。
-- Windows 只支持 MinGW-w64 GNU 工具链，不支持 MSVC / clang-cl。
+本地 macOS TSAN 曾因无法识别 wakeup 同步而误报。以 Linux 夜间作业核对线程竞争，保留本地报告供排查。
+
+## 测试标签与 `-LE nightly`
+
+[测试注册](../test/CMakeLists.txt)中的 `LABELS` 决定过滤结果。`-LE nightly` 仅排除带 `nightly` 标签的用例，仍会运行无标签的单元测试、演示和编译检查。用 `ctest --test-dir build -N -L nightly` 列出夜间增加的用例。
+
+| 用例 | 快速 CI | 夜间 CI |
+|---|---|---|
+| `nanosig_test_integration_layer1`、`layer2`、`nanosig_test_scenario_*` | 运行 | 运行 |
+| `nanosig_test_mpsc_record_ring_stress` | 20 秒 | 20 秒 |
+| `nanosig_test_integration_layer3`、`nanosig_test_integration_hive` | 排除 | 运行 |
+
+MPSC 压测虽有 `long-stability` 标签，CTest 在两条流水线中都设 `NS_MPSC_RECORD_RING_STRESS_DURATION_SEC=20`。需要验证默认长时负载时，单独运行未设置该变量的测试二进制。
+
+## API 编译期契约检查（`api-compile-checks`）
+
+`NANOSIG_BUILD_API_CHECKS=ON` 时，即便关闭运行时测试，也可单独构建 `api-compile-checks`。[编译检查函数](../cmake/ApiCompileChecks.cmake)用库公开的头文件路径和宏执行语法检查，并注册同名 CTest。若编译通过但运行异常，仍需检查最终链接和实际对象布局。
+
+- **各顶层后端**都检查平台头。FreeRTOS 的 API 检查只注册此项，使用对应的内核与移植层头文件。
+- **宿主与裸机**另查宏组合、数据结构、类型、C++ 兼容性。[C++11 静态断言检查](../test/cmake/static_assert/CMakeLists.txt)要求真断言编译通过、假断言编译失败，后者的 `Failed` 是预期输出。
+- **宿主**另查 broker 契约。改动编译定义和 ABI 时，补跑[独立应用配置检查](BUILD_CONFIG.md#配置回归验证)。
+
+## Sanitizer 与 `sanitize-all`
+
+[Sanitizers.cmake](../cmake/Sanitizers.cmake) 控制插桩。`NANOSIG_ENABLE_ASAN` 与 `NANOSIG_ENABLE_TSAN` 互斥，`NANOSIG_ENABLE_UBSAN` 独立。[SanitizeAll.cmake](../cmake/SanitizeAll.cmake) 为启用的 sanitizer 注册审计目标，Windows 跳过 TSAN 审计。
+
+检查[审计脚本](../cmake/scripts/audit_runner.sh)的四段输出。A1 编译 API 契约，A2 核对配置，A3 检查公开头文件的线程安全说明，A4 检查 UTF-8 和乱码。完整验收需启用 API 检查并准备 Python 3。确认四段实际执行，末尾出现 `sanitize-all audit OK`，另记所有跳过项。

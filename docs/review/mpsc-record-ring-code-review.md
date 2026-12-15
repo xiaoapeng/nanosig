@@ -47,9 +47,9 @@ entries:
     closed_date: "2026-10-19"
     location: "docs/review/mpsc-record-ring-code-review.md#MPSC-014"
     locations:
-      - "docs/MPSC_MEMORY_ORDER.md:35"
-      - "docs/MPSC_MEMORY_ORDER.md:36"
-      - "docs/MPSC_MEMORY_ORDER.md:107"
+      - "docs/MPSC_MEMORY_ORDER.md:17"
+      - "docs/MPSC_MEMORY_ORDER.md:19"
+      - "docs/MPSC_MEMORY_ORDER.md:32"
       - "src/ds/ns_mpsc_record_ring.c:372"
       - "src/ds/ns_mpsc_record_ring.c:380"
       - "src/ds/ns_mpsc_record_ring.c:383"
@@ -361,9 +361,9 @@ docs/MPSC_MEMORY_ORDER.md 的"阶段 1：预留"把抢占写成基于 reserve_po
 无需运行。按文档 line 36-38 重写 try_pushv 的 CAS（expected 改用 reserve_pos 的 relaxed 读值）：两个生产者 A/B 同时读到 reserve_pos=W（此时 write_pos=W），各自 CAS 成功后分别从 W 与 W+size_A 开始写自己的记录，而两者都认为自己拥有 [W, W+size_x) 的写入权 —— 后写者覆盖先写者的头部与 payload，消费者会读到字段互相矛盾的记录。现有并发测试只能偶发暴露（写入窗口极短）。
 
 #### 定位
-docs/MPSC_MEMORY_ORDER.md:35
-docs/MPSC_MEMORY_ORDER.md:36
-docs/MPSC_MEMORY_ORDER.md:107
+docs/MPSC_MEMORY_ORDER.md:17
+docs/MPSC_MEMORY_ORDER.md:19
+docs/MPSC_MEMORY_ORDER.md:32
 src/ds/ns_mpsc_record_ring.c:372
 src/ds/ns_mpsc_record_ring.c:380
 src/ds/ns_mpsc_record_ring.c:383
