@@ -1,39 +1,7 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-05-16 | Updated: 2026-05-24 -->
+# 基准测试
 
-# bench
+1. 按问题选择[同线程派发延迟](../../../bench/bench_same_thread.c)、[跨线程往返延迟](../../../bench/bench_cross_thread.c)或[持续吞吐量](../../../bench/bench_throughput.c)。新增测量复用[计时与统计工具](../../../bench/bench_common.h)，在 [bench/CMakeLists.txt](../../../bench/CMakeLists.txt) 注册，保持 Linux 和 Windows 构建兼容。
+2. 用宿主 Release 预置配置，追加 `-DNANOSIG_BUILD_BENCH=ON`。构建后运行基准，例如 macOS 上用 `ctest --preset macos-release -R '^nanosig_bench_' --no-tests=error -V`。确认目标实际运行且输出样本数或测量时长。
+3. 比较结果时记录平台、编译器、构建选项和样本规模。吞吐测试的 `emitted` 计数包括入队失败的尝试，`processed` 统计实际执行的回调。分别报告两者，延迟数据仅作观测，不设硬性通过阈值。
 
-## Purpose
-Guidance for source directory `bench/`, which is reserved for benchmark programs and result scripts. Currently a placeholder.
-
-## Key Files
-| File | Description |
-|------|-------------|
-| `.gitkeep` | Placeholder before benchmark harness files exist. |
-
-## Subdirectories
-| Directory | Purpose |
-|-----------|---------|
-| _None_ | Future `results/` output should be generated, not hand-authored. |
-
-## For AI Agents
-
-### Working In `bench/`
-- Benchmarks report measurements; they should not enforce hard latency SLOs for v1.
-- Keep generated benchmark outputs out of source control unless explicitly requested.
-
-### Testing Requirements
-- Future benchmark programs should compile on Linux and Windows.
-
-### Common Patterns
-- Planned benches: same-thread emit latency, cross-thread enqueue/dequeue latency, and sustained emit throughput.
-
-## Dependencies
-
-### Internal
-- Future benchmark targets depend on the implemented nanosig library.
-
-### External
-- Platform clocks through nanosig/platform APIs where possible.
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->
+原始输出默认留在工作区。用户要求归档时，按[历史结果](../../../bench/results/README.md)的日期和平台格式保存。

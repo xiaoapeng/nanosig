@@ -20,7 +20,7 @@ entries:
     closed_date: "2026-10-19"
     location: "docs/review/global-review.md#GLOBAL-006"
     locations:
-      - "docs/ARCHITECTURE.md:271"
+      - "platform/README.md:95"
       - "platform/windows/port.c:256"
   - id: "GLOBAL-007"
     module: "global-review"
@@ -60,9 +60,9 @@ entries:
       - "include/nanosig/nanosig_port.h:480"
       - "include/nanosig/nanosig_port.h:463"
       - "include/nanosig/nanosig_loop.h:53"
-      - "platform/README.md:34"
-      - "platform/README.md:58"
-      - "platform/README.md:67"
+      - "platform/README.md:48"
+      - "platform/README.md:54"
+      - "platform/README.md:61"
   - id: "GLOBAL-009"
     module: "global-review"
     status: "closed-fixed"
@@ -85,7 +85,8 @@ entries:
     location: "docs/review/global-review.md#GLOBAL-010"
     locations:
       - "src/ns_broker.c:49"
-      - "platform/README.md:78"
+      - "cmake/Platform.cmake:101"
+      - "platform/README.md:61"
   - id: "GLOBAL-011"
     module: "global-review"
     status: "closed-fixed"
@@ -95,9 +96,9 @@ entries:
     closed_date: "2026-11-06"
     location: "docs/review/global-review.md#GLOBAL-011"
     locations:
-      - "docs/MPSC_MEMORY_ORDER.md:46"
-      - "docs/MPSC_MEMORY_ORDER.md:60"
-      - "docs/ARCHITECTURE.md:197"
+      - "docs/MPSC_MEMORY_ORDER.md:26"
+      - "docs/MPSC_MEMORY_ORDER.md:30"
+      - "docs/ARCHITECTURE.md:23"
       - "src/ds/ns_mpsc_record_ring.c:156"
       - "src/ds/ns_mpsc_record_ring.c:414"
       - "src/ds/ns_mpsc_record_ring.c:421"
@@ -424,7 +425,7 @@ include/nanosig/nanosig_rbtree.h:106-114
 CRT 初始化差异）编写集成代码 → 与实际 `_beginthreadex` 持有的运行时状态不符。
 
 #### 定位
-docs/ARCHITECTURE.md:271
+platform/README.md:95
 platform/windows/port.c:256
 
 ---
@@ -532,9 +533,9 @@ platform/windows/nanosig_platform_port.h:22
 include/nanosig/nanosig_port.h:480
 include/nanosig/nanosig_port.h:463
 include/nanosig/nanosig_loop.h:53
-platform/README.md:34
-platform/README.md:58
-platform/README.md:67
+platform/README.md:48
+platform/README.md:54
+platform/README.md:61
 
 ---
 
@@ -635,10 +636,10 @@ clang -std=c11 -fsyntax-only -Iinclude -Ibuild/include -Iplatform/macos src/ns_b
 
 #### 定位
 
-README.md:19
+README.md:42
 src/ns_broker.c:49
-CMakeLists.txt:210
-platform/README.md:78
+cmake/Platform.cmake:101
+platform/README.md:61
 
 
 ---
@@ -681,9 +682,9 @@ MPSC-014 已修的是阶段一 CAS expected 值；本项是后续 payload 提交
 
 #### 定位
 
-docs/MPSC_MEMORY_ORDER.md:46
-docs/MPSC_MEMORY_ORDER.md:60
-docs/ARCHITECTURE.md:197
+docs/MPSC_MEMORY_ORDER.md:26
+docs/MPSC_MEMORY_ORDER.md:30
+docs/ARCHITECTURE.md:23
 src/ds/ns_mpsc_record_ring.c:156
 src/ds/ns_mpsc_record_ring.c:414
 src/ds/ns_mpsc_record_ring.c:421
